@@ -221,7 +221,7 @@ app.get('/api/locations/reverse', async (req, res) => {
     const reverseResponse = await axios.get('https://nominatim.openstreetmap.org/reverse', {
       params: { lat: latitude, lon: longitude, format: 'jsonv2', zoom: 18, addressdetails: 1 },
       timeout: 5000,
-      headers: { 'User-Agent': 'DashboardGempaCuaca/1.0 (location lookup)' }
+      headers: { 'User-Agent': 'IGC-Weather-System/1.0 (javakeymond.my.id)' }
     });
     const address = reverseResponse.data?.address || {};
     const villageName = address.village || address.suburb || address.town || address.city_district;
