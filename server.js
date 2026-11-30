@@ -120,18 +120,30 @@ async function fetchRegionList(cacheKey, endpoint, params) {
   const cached = getCached(cacheKey, 'locations');
   if (cached.hit && !cached.stale) return cached.data;
 
-  const response = await axios.get(`${REGION_API_BASE}${endpoint}`, {
-    params,
-    timeout: 5000,
-    headers: { 'User-Agent': 'DashboardGempaCuaca/1.0' }
-  });
-  if (!Array.isArray(response.data?.data)) {
-    throw new Error('Invalid region list response');
-  }
+  try {
+    const response = await axios.get(`${REGION_API_BASE}${endpoint}`, {
+      params,
+      timeout: 10000,
+      headers: {
+        'User-Agent': 'IGC-Weather-System/1.0 (javakeymond.my.id)'
+      }
+    });
 
-  cache.data[cacheKey] = response.data.data;
-  cache.timestamps[cacheKey] = Date.now();
-  return response.data.data;
+    const rawData = response.data?.data || response.data;
+    if (!Array.isArray(rawData)) {
+      throw new Error('Invalid region list response format');
+    }
+
+    cache.data[cacheKey] = rawData;
+    cache.timestamps[cacheKey] = Date.now();
+    return rawData;
+  } catch (err) {
+    console.error(`Gagal fetch region list dari ${endpoint}:`, err.message);
+    if (cached.hit) {
+      return cached.data;
+    }
+    throw err;
+  }
 }
 
 // 1. Health Check
@@ -151,23 +163,17 @@ app.get('/api/locations/search', async (req, res) => {
       '/wilayah/search',
       { q: query, limit: 50 }
     );
-    const data = regions
-      .filter(region => (
-        (region.level === 'district' && /^\d{2}\.\d{2}$/.test(region.code)) ||
-        (region.level === 'subdistrict' && /^\d{2}\.\d{2}\.\d{2}$/.test(region.code)) ||
-        (region.level === 'village' && /^\d{2}\.\d{2}\.\d{2}\.\d{4}$/.test(region.code))
-      ))
-      .map(region => ({
-        code: String(region.code),
-        name: String(region.name),
-        level: region.level,
-        fullPath: String(region.full_path || region.name)
-      }));
+    const data = regions.map(region => ({
+      code: String(region.code || ''),
+      name: String(region.name || ''),
+      level: region.level || 'unknown',
+      fullPath: String(region.full_path || region.name || '')
+    }));
 
     res.json({ success: true, data });
   } catch (err) {
     console.error('Gagal mencari data wilayah:', err.message);
-    res.status(503).json({ success: false, error: { code: 'LOCATION_SEARCH_UNAVAILABLE', message: 'Pencarian wilayah sementara tidak tersedia.' } });
+    res.status(503).json({ success: false, error: { code: 'LOCATION_SEARCH_UNAVAILABLE', message: 'Pencarian wilayah sementara tidak tersedia dari server.' } });
   }
 });
 
