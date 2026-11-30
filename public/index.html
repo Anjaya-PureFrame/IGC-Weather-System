@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>INFORMASI GEMPA &amp; CUACA</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;650;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/lucide@0.468.0"></script>
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <!-- Custom CSS -->
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <!-- Loading Screen -->
+    <div id="rockstar-loader">
+        <div class="loader-content">
+            <div class="loader-logo">JAVA KEYMOND</div>
+            <div class="loader-subtitle">MENYIAPKAN DATA BMKG...</div>
+            <div class="loader-bar-container">
+                <div id="loader-bar"></div>
+            </div>
+        </div>
+    </div>
+    <div class="container">
+        <header>
+            <div>
+                <h1><span class="brand-informasi"><span class="brand-accent">INFO</span>RMASI</span> GEMPA &amp; CUACA</h1>
+                <span id="update-time" class="muted-text">
+                    <span class="update-indicator" aria-hidden="true"><i data-lucide="radio"></i></span>
+                    <span>Diperbarui --:-- WIB</span>
+                </span>
+            </div>
+            <div class="header-actions">
+                <div id="location-detect" class="header-location">
+                    <button id="btn-geolocation" class="btn-secondary location-button" type="button" title="Gunakan lokasi saya" aria-describedby="location-status">
+                        <i data-lucide="map-pin" aria-hidden="true"></i>
+                        <span>Lokasi saya</span>
+                    </button>
+                    <span id="location-status" class="header-location-status muted-text" role="status" aria-live="polite" hidden>Gunakan lokasi Anda untuk memperbarui prakiraan cuaca.</span>
+                </div>
+                <button id="theme-toggle" class="btn-secondary" title="Ganti Tema"><i data-lucide="sun-moon" aria-hidden="true"></i> Tema</button>
+            </div>
+        </header>
+
+        <!-- Status Sistem -->
+        <div id="status-banner" class="status-banner">
+            <span id="status-icon"><i data-lucide="refresh-cw" aria-hidden="true"></i></span>
+            <span id="status-text">Menyiapkan informasi terbaru...</span>
+        </div>
+
+        <nav class="tab-nav" aria-label="Navigasi dashboard">
+            <button class="tab-btn active" type="button" data-tab="earthquake" aria-controls="section-earthquake" aria-selected="true">
+                <i data-lucide="globe-2" aria-hidden="true"></i> Gempa & Tsunami
+            </button>
+            <button class="tab-btn" type="button" data-tab="weather" aria-controls="section-weather" aria-selected="false">
+                <i data-lucide="cloud-sun" aria-hidden="true"></i> Prakiraan Cuaca
+            </button>
+        </nav>
+
+        <div id="section-earthquake" class="tab-content active">
+            <div class="grid">
+                <div>
+                    <div class="card">
+                        <h2>Gempa Baru-Baru Ini</h2>
+                        <div id="latest-eq">Mengambil data gempa...</div>
+                    </div>
+                </div>
+                <div>
+                    <div class="card">
+                        <h2>Gempa Magnitudo 5,0+</h2>
+                        <div id="recent-eq-list" class="scroll-box">Memuat daftar gempa terbaru...</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card map-card">
+                <h2>Peta Gempa & Potensi Tsunami</h2>
+                <div id="map"></div>
+            </div>
+
+            <div class="card">
+                <h2>Gempa yang Dirasakan</h2>
+                <div id="felt-eq-list" class="scroll-box">Memuat informasi gempa yang dirasakan...</div>
+            </div>
+        </div>
+
+        <div id="section-weather" class="tab-content">
+            <section id="weather-hero" class="weather-hero" data-theme="night" data-weather-driven="false" aria-label="Ringkasan cuaca">
+                <div class="weather-hero-content">
+                    <div class="weather-hero-topline">
+                        <span class="weather-hero-label">CUACA SAAT INI</span>
+                        <span id="hero-local-time" class="weather-hero-time">--:--</span>
+                    </div>
+                    <div class="weather-hero-main">
+                        <div class="weather-hero-copy">
+                            <p id="hero-condition" class="weather-hero-condition">Menunggu data cuaca</p>
+                            <h2 id="hero-region" class="weather-hero-region">Pilih wilayah</h2>
+                        </div>
+                        <div class="weather-hero-temperature">
+                            <span id="hero-temperature">--</span>
+                            <span class="weather-hero-unit">°C</span>
+                        </div>
+                    </div>
+                    <div class="weather-hero-footer">
+                        <span id="hero-summary">Data akan diperbarui setelah wilayah dipilih</span>
+                        <span class="weather-hero-source">DATA BMKG</span>
+                    </div>
+                    <div id="hero-device-location" class="weather-hero-location" role="status" aria-live="polite" hidden>
+                        <span class="weather-hero-location-icon"><i data-lucide="map-pin" aria-hidden="true"></i></span>
+                        <span id="hero-device-location-text"></span>
+                    </div>
+                </div>
+            </section>
+
+            <div class="card">
+                <h2>Prakiraan Cuaca</h2>
+                <div class="form-group location-search-group">
+                    <div class="location-input-wrap">
+                        <input type="text" id="adm4-input" placeholder="Cari kota, kabupaten, atau kode ADM4" value="35.15.15.1001" autocomplete="off" aria-autocomplete="list" aria-controls="location-suggestions" aria-expanded="false">
+                        <div id="location-suggestions" class="location-suggestions" role="listbox" aria-label="Saran wilayah" hidden></div>
+                    </div>
+                    <button id="btn-weather" type="button">Cek Cuaca</button>
+                </div>
+                <div id="location-search-status" class="location-search-status muted-text" role="status" aria-live="polite">Ketik nama wilayah untuk melihat prakiraan.</div>
+                <div id="weather-result" class="scroll-box">
+                    Pilih wilayah dari hasil pencarian untuk melihat prakiraan cuaca.
+                </div>
+            </div>
+        </div>
+
+        <footer>
+            Data gempa dan cuaca bersumber dari BMKG. Data wilayah bersumber dari Dukcapil melalui wilayah.id.
+            <br>
+            Dibuat oleh <a href="https://github.com/Anjaya-PureFrame" target="_blank" rel="noopener noreferrer">Java Keymond</a>
+        </footer>
+    </div>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <!-- Custom App JS -->
+    <script src="js/app.js"></script>
+</body>
+</html>
