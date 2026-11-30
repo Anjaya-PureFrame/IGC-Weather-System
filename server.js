@@ -1,6 +1,8 @@
 const express = require('express');
 const axios = require('axios');
 const cors = require('cors');
+const fs = require('fs');
+const path = require('path');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -20,11 +22,8 @@ const cache = {
     'earthquake:recent': 60 * 1000,   // 60 detik
     'earthquake:felt': 60 * 1000,     // 60 detik
     'weather': 10 * 60 * 1000,        // 10 menit
-    'locations': 24 * 60 * 60 * 1000  // 24 jam
   }
 };
-
-const REGION_API_BASE = 'https://bmkg-api.dhanypedia.com/v1';
 
 // Circuit Breaker sederhana (3x gagal -> pause 30 detik)
 const circuit = {
@@ -116,103 +115,111 @@ async function handleProxyRequest(res, cacheKey, ttlKey, fetcher) {
   }
 }
 
-async function fetchRegionList(cacheKey, endpoint, params) {
-  const cached = getCached(cacheKey, 'locations');
-  if (cached.hit && !cached.stale) return cached.data;
+const regionMap = new Map();
+const regionList = [];
 
-  try {
-    const response = await axios.get(`${REGION_API_BASE}${endpoint}`, {
-      params,
-      timeout: 10000,
-      headers: {
-        'User-Agent': 'IGC-Weather-System/1.0 (javakeymond.my.id)'
-      }
-    });
-
-    const rawData = response.data?.data || response.data;
-    if (!Array.isArray(rawData)) {
-      throw new Error('Invalid region list response format');
-    }
-
-    cache.data[cacheKey] = rawData;
-    cache.timestamps[cacheKey] = Date.now();
-    return rawData;
-  } catch (err) {
-    console.error(`Gagal fetch region list dari ${endpoint}:`, err.message);
-    if (cached.hit) {
-      return cached.data;
-    }
-    throw err;
+function loadLocalRegions() {
+  const csvPath = path.join(__dirname, 'data', 'wilayah.csv');
+  if (!fs.existsSync(csvPath)) {
+    console.error('File data/wilayah.csv tidak ditemukan!');
+    return;
   }
+
+  const lines = fs.readFileSync(csvPath, 'utf8').split(/\r?\n/);
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    const commaIdx = line.indexOf(',');
+    if (commaIdx === -1) continue;
+
+    const code = line.slice(0, commaIdx).trim();
+    const name = line.slice(commaIdx + 1).trim();
+    let level = null;
+
+    if (/^\d{2}$/.test(code)) level = 'province';
+    else if (/^\d{2}\.\d{2}$/.test(code)) level = 'district';
+    else if (/^\d{2}\.\d{2}\.\d{2}$/.test(code)) level = 'subdistrict';
+    else if (/^\d{2}\.\d{2}\.\d{2}\.\d{4}$/.test(code)) level = 'village';
+
+    if (level) {
+      regionMap.set(code, { code, name, level });
+    }
+  }
+
+  for (const item of regionMap.values()) {
+    if (item.level === 'province') continue;
+    const parts = [item.name];
+    if (item.code.length >= 13) {
+      const sub = regionMap.get(item.code.slice(0, 8));
+      if (sub) parts.push(sub.name);
+    }
+    if (item.code.length >= 8) {
+      const dist = regionMap.get(item.code.slice(0, 5));
+      if (dist) parts.push(dist.name);
+    }
+    const prov = regionMap.get(item.code.slice(0, 2));
+    if (prov) parts.push(prov.name);
+
+    const fullPath = parts.join(', ');
+    regionList.push({
+      code: item.code,
+      name: item.name,
+      level: item.level,
+      fullPath,
+      searchKey: fullPath.toLowerCase()
+    });
+  }
+  console.log(`Database wilayah lokal dimuat: ${regionList.length} entri.`);
 }
+
+loadLocalRegions();
 
 // 1. Health Check
 app.get('/api/health', (req, res) => {
   res.json({ success: true, service: 'earthquake-weather-dashboard', status: 'healthy', uptime: Math.floor(process.uptime()) });
 });
 
-app.get('/api/locations/search', async (req, res) => {
-  const query = String(req.query.q || '').trim();
+app.get('/api/locations/search', (req, res) => {
+  const query = String(req.query.q || '').trim().toLowerCase();
   if (query.length < 2 || query.length > 100) {
     return res.status(400).json({ success: false, error: { code: 'INVALID_PARAMETER', message: 'Nama wilayah harus terdiri dari 2 sampai 100 karakter.' } });
   }
 
-  try {
-    const regions = await fetchRegionList(
-      `locations:search:${query.toLocaleLowerCase('id-ID')}`,
-      '/wilayah/search',
-      { q: query, limit: 50 }
-    );
-    const data = regions.map(region => ({
-      code: String(region.code || ''),
-      name: String(region.name || ''),
-      level: region.level || 'unknown',
-      fullPath: String(region.full_path || region.name || '')
-    }));
-
-    res.json({ success: true, data });
-  } catch (err) {
-    console.error('Gagal mencari data wilayah:', err.message);
-    res.status(503).json({ success: false, error: { code: 'LOCATION_SEARCH_UNAVAILABLE', message: 'Pencarian wilayah sementara tidak tersedia dari server.' } });
+  const terms = query.split(/\s+/).filter(Boolean);
+  const data = [];
+  for (const region of regionList) {
+    if (terms.every(term => region.searchKey.includes(term))) {
+      data.push({
+        code: region.code,
+        name: region.name,
+        level: region.level,
+        fullPath: region.fullPath
+      });
+      if (data.length >= 50) break;
+    }
   }
+
+  res.json({ success: true, data });
 });
 
-app.get('/api/locations/children', async (req, res) => {
+app.get('/api/locations/children', (req, res) => {
   const code = String(req.query.code || '').trim();
   const level = String(req.query.level || '').trim();
-  let endpoint;
-  let params;
   let childLevel;
 
   if (level === 'district' && /^\d{2}\.\d{2}$/.test(code)) {
-    endpoint = '/wilayah/subdistricts';
-    params = { district: code };
     childLevel = 'subdistrict';
   } else if (level === 'subdistrict' && /^\d{2}\.\d{2}\.\d{2}$/.test(code)) {
-    endpoint = '/wilayah/villages';
-    params = { subdistrict: code };
     childLevel = 'village';
   } else {
     return res.status(400).json({ success: false, error: { code: 'INVALID_PARAMETER', message: 'Kode wilayah induk tidak valid.' } });
   }
 
-  try {
-    const regions = await fetchRegionList(`locations:children:${code}`, endpoint, params);
-    const childCodePattern = childLevel === 'village'
-      ? /^\d{2}\.\d{2}\.\d{2}\.\d{4}$/
-      : /^\d{2}\.\d{2}\.\d{2}$/;
-    const data = regions
-      .filter(region => childCodePattern.test(region.code))
-      .map(region => ({
-        code: String(region.code),
-        name: String(region.name),
-        level: childLevel
-      }));
-    res.json({ success: true, data });
-  } catch (err) {
-    console.error('Gagal memuat wilayah turunan:', err.message);
-    res.status(503).json({ success: false, error: { code: 'LOCATION_SEARCH_UNAVAILABLE', message: 'Daftar wilayah turunan sementara tidak tersedia.' } });
-  }
+  const prefix = `${code}.`;
+  const data = regionList
+    .filter(region => region.level === childLevel && region.code.startsWith(prefix))
+    .map(region => ({ code: region.code, name: region.name, level: region.level }));
+
+  res.json({ success: true, data });
 });
 
 app.get('/api/locations/reverse', async (req, res) => {
@@ -232,28 +239,17 @@ app.get('/api/locations/reverse', async (req, res) => {
     const address = reverseResponse.data?.address || {};
     const villageName = address.village || address.suburb || address.town || address.city_district;
     const localityName = address.city || address.town || address.municipality || address.county;
-    const queries = [...new Set([villageName, localityName].filter(Boolean))];
-    if (!queries.length) {
-      return res.status(404).json({ success: false, error: { code: 'LOCATION_NOT_FOUND', message: 'Nama wilayah dari koordinat tidak ditemukan.' } });
-    }
-
-    const regionLists = await Promise.all(queries.map(query => fetchRegionList(
-      `locations:search:${query.toLocaleLowerCase('id-ID')}`,
-      '/wilayah/search',
-      { q: query, limit: 100 }
-    )));
-    const regions = regionLists.flat();
     const normalize = value => String(value || '')
       .toLocaleLowerCase('id-ID')
       .replace(/^(desa|kelurahan)\s+/, '')
       .trim();
     const normalizedVillage = normalize(villageName);
     const normalizedLocality = normalize(localityName);
-    const match = regions.find(region =>
+    const match = regionList.find(region =>
       region.level === 'village'
       && normalize(region.name) === normalizedVillage
-      && (!normalizedLocality || normalize(region.full_path).includes(normalizedLocality))
-    ) || regions.find(region =>
+      && (!normalizedLocality || region.searchKey.includes(normalizedLocality))
+    ) || regionList.find(region =>
       region.level === 'village' && normalize(region.name) === normalizedVillage
     );
 
@@ -264,9 +260,9 @@ app.get('/api/locations/reverse', async (req, res) => {
     return res.json({
       success: true,
       data: {
-        code: String(match.code),
-        name: String(match.name),
-        fullPath: String(match.full_path || match.name)
+        code: match.code,
+        name: match.name,
+        fullPath: match.fullPath
       }
     });
   } catch (err) {
