@@ -1,7 +1,7 @@
 # Informasi Gempa & Cuaca
 
 Dashboard command center ringan untuk memantau gempa bumi, potensi tsunami,
-dan prakiraan cuaca wilayah Indonesia melalui data BMKG. Aplikasi menyediakan
+dan prakiraan cuaca wilayah Indonesia melalui data BMKG. Website menyediakan
 pencarian wilayah ADM4, deteksi lokasi GPS, peta episenter, tema gelap/terang,
 serta tampilan yang ramah pengguna untuk perangkat mobile.
 
