@@ -3,7 +3,7 @@
 Dashboard command center ringan untuk memantau gempa bumi, potensi tsunami,
 dan prakiraan cuaca wilayah Indonesia melalui data BMKG. Aplikasi menyediakan
 pencarian wilayah ADM4, deteksi lokasi GPS, peta episenter, tema gelap/terang,
-serta tampilan responsif untuk perangkat mobile.
+serta tampilan yang ramah pengguna untuk perangkat mobile.
 
 ## Fitur
 
