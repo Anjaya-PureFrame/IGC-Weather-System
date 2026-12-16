@@ -1,4 +1,4 @@
-# Informasi Gempa & Cuaca
+# Informasi Gempa & Cuaca - Beta Version
 
 Dashboard command center ringan untuk memantau gempa bumi, potensi tsunami,
 dan prakiraan cuaca wilayah Indonesia melalui data BMKG. Website menyediakan
